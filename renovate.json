@@ -70,7 +70,6 @@
         "digest"
       ],
       "matchPackageNames": [
-        "*",
         "!registry.redhat.io/amq-streams/**",
         "!version.kafka",
         "!github.com/project-kessel/**",
@@ -100,7 +99,6 @@
         "major"
       ],
       "matchPackageNames": [
-        "*",
         "!registry.redhat.io/amq-streams/**",
         "!version.kafka",
         "!github.com/project-kessel/**",
