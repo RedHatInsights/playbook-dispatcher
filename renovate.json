@@ -113,14 +113,45 @@
         "* * 1 * *"
       ]
     },
+    // kafka-39-rhel9 is the Streams 2.9 line and that line is EOL. The next tag
+    // is the Streams 3.0 upgrade bridge, not a drop-in replacement. Uncomment
+    // this rule when that migration is ready, and delete the hold rule under it.
+    // version.kafka (the Connect client) stays live in the rule after the hold.
+    // {
+    //   "description": "AMQ Streams image tags and the Kafka property they track. They publish on their own calendar and have been about one pull request a month.",
+    //   "matchBaseBranches": [
+    //     "master",
+    //     "main"
+    //   ],
+    //   "matchPackageNames": [
+    //     "registry.redhat.io/amq-streams/**",
+    //     "version.kafka"
+    //   ],
+    //   "matchJsonata": [
+    //     "$not($exists(isVulnerabilityAlert)) or isVulnerabilityAlert = false"
+    //   ],
+    //   "schedule": [
+    //     "at any time"
+    //   ],
+    //   "prPriority": 5
+    // },
     {
-      "description": "AMQ Streams image tags and the Kafka property they track. They publish on their own calendar and have been about one pull request a month.",
+      "description": "Hold kafka-39-rhel9 until the Streams migration. Commenting out the rule above is not enough: this image is excluded from the monthly rollup, so Renovate would still bump it on the default schedule.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "registry.redhat.io/amq-streams/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Kafka Connect client libraries (connect-api, connect-transforms, connect-json) via version.kafka.",
       "matchBaseBranches": [
         "master",
         "main"
       ],
       "matchPackageNames": [
-        "registry.redhat.io/amq-streams/**",
         "version.kafka"
       ],
       "matchJsonata": [
