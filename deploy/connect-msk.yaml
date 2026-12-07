@@ -199,6 +199,8 @@ objects:
     bootstrapServers: ${KAFKA_BOOTSTRAP_HOST}
     config:
       group.id: playbook-dispatcher-connect
+      key.converter: org.apache.kafka.connect.json.JsonConverter
+      value.converter: org.apache.kafka.connect.json.JsonConverter
       config.providers: file
       config.providers.file.class: com.redhat.insights.kafka.config.providers.PlainFileConfigProvider
       offset.storage.topic: ${KAFKA_TOPIC_PREFIX}playbook-dispatcher-connect-config
