@@ -223,8 +223,12 @@ func Get() *viper.Viper {
 				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q could not be parsed: %v", endpoint.Uri, err))
 			}
 			host := parsed.Hostname()
+			logged := endpoint.Uri
+			if host != "" {
+				logged = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
+			}
 			if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
-				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q is not an absolute http(s) URL", endpoint.Uri))
+				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q is not an absolute http(s) URL", logged))
 			}
 			portText := parsed.Port()
 			if portText == "" {
@@ -235,11 +239,14 @@ func Get() *viper.Viper {
 				}
 			}
 			portNumber, err := strconv.Atoi(portText)
-			if err != nil {
-				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q has port %q", endpoint.Uri, portText))
+			if err != nil || portNumber < 1 || portNumber > 65535 {
+				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q has port %q", logged, portText))
 			}
 			inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
 			requiresServiceAuth := endpoint.Authenticated && !inCluster
+			if requiresServiceAuth && parsed.Scheme != "https" {
+				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q requires service auth but is not https", logged))
+			}
 			options.Set("rbac.scheme", parsed.Scheme)
 			options.Set("rbac.host", host)
 			options.Set("rbac.port", portNumber)
@@ -247,7 +254,7 @@ func Get() *viper.Viper {
 			if endpoint.CaCertificate != nil {
 				options.Set("rbac.ca", *endpoint.CaCertificate)
 			}
-			fmt.Printf("Using Clowder v2 rbac/service endpoint %s (requiresServiceAuth=%t)\n", endpoint.Uri, requiresServiceAuth)
+			fmt.Printf("Using Clowder v2 rbac/service endpoint %s (requiresServiceAuth=%t)\n", logged, requiresServiceAuth)
 		} else {
 			fmt.Printf("WARNING: Clowder did not provide a v2 rbac/service endpoint; RBAC calls stay on the in-cluster URL %s\n", rbacURL)
 		}
@@ -259,8 +266,12 @@ func Get() *viper.Viper {
 				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q could not be parsed: %v", endpoint.Uri, err))
 			}
 			host := parsed.Hostname()
+			logged := endpoint.Uri
+			if host != "" {
+				logged = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
+			}
 			if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
-				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q is not an absolute http(s) URL", endpoint.Uri))
+				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q is not an absolute http(s) URL", logged))
 			}
 			portText := parsed.Port()
 			if portText == "" {
@@ -271,11 +282,14 @@ func Get() *viper.Viper {
 				}
 			}
 			portNumber, err := strconv.Atoi(portText)
-			if err != nil {
-				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q has port %q", endpoint.Uri, portText))
+			if err != nil || portNumber < 1 || portNumber > 65535 {
+				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q has port %q", logged, portText))
 			}
 			inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
 			requiresServiceAuth := endpoint.Authenticated && !inCluster
+			if requiresServiceAuth && parsed.Scheme != "https" {
+				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q requires service auth but is not https", logged))
+			}
 			options.Set("sources.scheme", parsed.Scheme)
 			options.Set("sources.host", host)
 			options.Set("sources.port", portNumber)
@@ -283,7 +297,7 @@ func Get() *viper.Viper {
 			if endpoint.CaCertificate != nil {
 				options.Set("sources.ca", *endpoint.CaCertificate)
 			}
-			fmt.Printf("Using Clowder v2 sources-api/svc endpoint %s (requiresServiceAuth=%t)\n", endpoint.Uri, requiresServiceAuth)
+			fmt.Printf("Using Clowder v2 sources-api/svc endpoint %s (requiresServiceAuth=%t)\n", logged, requiresServiceAuth)
 		} else {
 			fmt.Printf("WARNING: Clowder did not provide a v2 sources-api/svc endpoint; Sources calls stay on the in-cluster URL %s\n", sourcesURL)
 		}
@@ -295,11 +309,24 @@ func Get() *viper.Viper {
 				panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q could not be parsed: %v", endpoint.Uri, err))
 			}
 			host := parsed.Hostname()
+			logged := endpoint.Uri
+			if host != "" {
+				logged = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
+			}
 			if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
-				panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q is not an absolute http(s) URL", endpoint.Uri))
+				panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q is not an absolute http(s) URL", logged))
+			}
+			if portText := parsed.Port(); portText != "" {
+				portNumber, err := strconv.Atoi(portText)
+				if err != nil || portNumber < 1 || portNumber > 65535 {
+					panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q has port %q", logged, portText))
+				}
 			}
 			inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
 			requiresServiceAuth := endpoint.Authenticated && !inCluster
+			if requiresServiceAuth && parsed.Scheme != "https" {
+				panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q requires service auth but is not https", logged))
+			}
 			if requiresServiceAuth {
 				target := parsed.Host
 				if parsed.Port() == "" {
@@ -311,10 +338,10 @@ func Get() *viper.Viper {
 				if endpoint.CaCertificate != nil {
 					options.Set("kessel.ca", *endpoint.CaCertificate)
 				}
-				fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=true, grpcTarget=%s)\n", endpoint.Uri, target)
+				fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=true, grpcTarget=%s)\n", logged, target)
 			} else {
 				options.Set("kessel.insecure", true)
-				fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=false, grpcTarget=%s)\n", endpoint.Uri, kesselURL)
+				fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=false, grpcTarget=%s)\n", logged, kesselURL)
 			}
 		} else {
 			fmt.Printf("WARNING: Clowder did not provide a v2 kessel-inventory/api endpoint; Kessel gRPC stays on %s\n", kesselURL)
