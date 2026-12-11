@@ -5,9 +5,13 @@ package kessel
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"os"
 	"playbook-dispatcher/internal/common/config"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/project-kessel/kessel-sdk-go/kessel/auth"
@@ -15,6 +19,7 @@ import (
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 )
 
 // ClientManager holds all Kessel-related clients (replaces separate global variables)
@@ -56,42 +61,41 @@ func Initialize(ctx context.Context, cfg *viper.Viper, log *zap.SugaredLogger) e
 
 	var tokenCreds *auth.OAuth2ClientCredentials
 
-	// Configure authentication
-	if cfg.GetBool("kessel.auth.enabled") {
-		clientID := cfg.GetString("kessel.auth.client.id")
-		clientSecret := cfg.GetString("kessel.auth.client.secret")
-		oidcIssuer := cfg.GetString("kessel.auth.oidc.issuer")
-
-		if clientID == "" || clientSecret == "" || oidcIssuer == "" {
-			return fmt.Errorf("kessel authentication requires client.id, client.secret, and oidc.issuer")
-		}
-
-		// Resolve the OIDC token endpoint.
-		// The config value (kessel.auth.oidc.issuer) may be either an issuer URL
-		// or a direct token endpoint URL (legacy Keycloak default). Handle both.
-		tokenEndpoint, err := resolveTokenEndpoint(ctx, oidcIssuer, log)
+	// One credentials object, shared with Sources and the RBAC permission client.
+	// The gRPC channel uses it only when kessel.auth.enabled is set. An insecure
+	// channel cannot carry the bearer; the HTTP callers still can.
+	needsServiceToken := cfg.GetBool("kessel.auth.enabled") || cfg.GetBool("rbac.requires.service.auth") || cfg.GetBool("sources.requires.service.auth")
+	if needsServiceToken {
+		creds, err := SharedTokenCreds(ctx, cfg, log)
 		if err != nil {
-			return fmt.Errorf("failed to resolve OIDC token endpoint: %w", err)
+			return err
 		}
-
-		creds := auth.NewOAuth2ClientCredentials(clientID, clientSecret, tokenEndpoint)
-		tokenCreds = &creds
+		tokenCreds = creds
 		log.Info("Kessel OAuth2 credentials initialized")
+	}
+
+	var channelCreds credentials.TransportCredentials
+	if caPath := cfg.GetString("kessel.ca"); caPath != "" && !cfg.GetBool("kessel.insecure") {
+		loaded, err := kesselTransportCredentials(caPath)
+		if err != nil {
+			return err
+		}
+		channelCreds = loaded
 	}
 
 	// an insecure channel runs unauthenticated, because kessel-sdk-go cannot
 	// send OAuth2 per-RPC credentials over plaintext and the plaintext stage
 	// endpoint does not support auth. Auth is applied to the channel only
-	// over TLS. tokenCreds is still used by the client below whenever
-	// auth is enabled, regardless of the channel mode.
+	// over TLS. tokenCreds is still used by the HTTP client below whenever
+	// that caller needs a bearer.
 	if cfg.GetBool("kessel.insecure") {
 		builder.Insecure()
 		log.Info("Kessel gRPC channel: insecure, unauthenticated")
-	} else if tokenCreds != nil {
-		builder.OAuth2ClientAuthenticated(tokenCreds, nil)
+	} else if cfg.GetBool("kessel.auth.enabled") {
+		builder.OAuth2ClientAuthenticated(tokenCreds, channelCreds)
 		log.Info("Kessel gRPC channel: TLS, OAuth2 authenticated")
 	} else {
-		builder.Unauthenticated(nil)
+		builder.Unauthenticated(channelCreds)
 		log.Info("Kessel gRPC channel: TLS, unauthenticated")
 	}
 
@@ -125,15 +129,19 @@ func Initialize(ctx context.Context, cfg *viper.Viper, log *zap.SugaredLogger) e
 		TokenTimeout:       time.Duration(cfg.GetInt64("kessel.token.timeout")) * time.Second,
 		TokenMaxRetries:    cfg.GetInt("kessel.token.max_retries"),
 		TokenMaxRetriesSet: cfg.IsSet("kessel.token.max_retries"),
+		RequireServiceAuth: cfg.GetBool("rbac.requires.service.auth"),
+		CACertPath:         cfg.GetString("rbac.ca"),
 	}
 
 	// Avoid nil pointer wrapped in interface gotcha:
-	// When kessel.auth.enabled=false, tokenCreds is nil.
+	// When no bearer is needed, tokenCreds is nil.
 	// Passing it directly to NewRbacClient creates a non-nil TokenClient interface
 	// (type descriptor exists but value is nil), which passes != nil checks but panics
 	// when methods are called. Instead, pass an explicit nil interface.
+	// The workspace lookup already sends a bearer when Kessel auth is enabled.
+	// Cross-cluster RBAC needs that same bearer even when the gRPC channel does not.
 	var tokenClientInterface TokenClient
-	if tokenCreds != nil {
+	if tokenCreds != nil && (cfg.GetBool("kessel.auth.enabled") || cfg.GetBool("rbac.requires.service.auth")) {
 		tokenClientInterface = tokenCreds
 	}
 	rbacClient := NewRbacClient(rbacURL, tokenClientInterface, rbacTimeout, rbacClientConfig, log)
@@ -190,6 +198,73 @@ func GetKesselClientWithCache() *KesselClientWithCache {
 // IsEnabled returns true if the Kessel client is initialized and ready to use
 func IsEnabled() bool {
 	return globalManager != nil && globalManager.client != nil
+}
+
+var (
+	sharedTokenMu sync.Mutex
+	sharedToken   *auth.OAuth2ClientCredentials
+)
+
+// ResetSharedTokenCredsForTesting drops the cached service token.
+func ResetSharedTokenCredsForTesting() {
+	sharedTokenMu.Lock()
+	sharedToken = nil
+	sharedTokenMu.Unlock()
+}
+
+// SharedTokenCreds returns the process-wide client-credentials token source.
+// Kessel gRPC, the RBAC clients, and Sources all use this object.
+func SharedTokenCreds(ctx context.Context, cfg *viper.Viper, log *zap.SugaredLogger) (*auth.OAuth2ClientCredentials, error) {
+	sharedTokenMu.Lock()
+	if sharedToken != nil {
+		creds := sharedToken
+		sharedTokenMu.Unlock()
+		return creds, nil
+	}
+	sharedTokenMu.Unlock()
+
+	if log == nil {
+		log = zap.NewNop().Sugar()
+	}
+
+	clientID := cfg.GetString("kessel.auth.client.id")
+	clientSecret := cfg.GetString("kessel.auth.client.secret")
+	oidcIssuer := cfg.GetString("kessel.auth.oidc.issuer")
+	if clientID == "" || clientSecret == "" || oidcIssuer == "" {
+		return nil, fmt.Errorf("kessel authentication requires client.id, client.secret, and oidc.issuer")
+	}
+
+	tokenEndpoint, err := resolveTokenEndpoint(ctx, oidcIssuer, log)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve OIDC token endpoint: %w", err)
+	}
+
+	creds := auth.NewOAuth2ClientCredentials(clientID, clientSecret, tokenEndpoint)
+
+	sharedTokenMu.Lock()
+	defer sharedTokenMu.Unlock()
+	if sharedToken != nil {
+		return sharedToken, nil
+	}
+	sharedToken = &creds
+	return sharedToken, nil
+}
+
+func kesselTransportCredentials(caPath string) (credentials.TransportCredentials, error) {
+	pemBytes, err := os.ReadFile(caPath)
+	if err != nil {
+		return nil, fmt.Errorf("read kessel CA certificate: %w", err)
+	}
+
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pemBytes) {
+		return nil, fmt.Errorf("parse kessel CA certificate %s", caPath)
+	}
+
+	return credentials.NewTLS(&tls.Config{
+		RootCAs:    pool,
+		MinVersion: tls.VersionTLS12,
+	}), nil
 }
 
 const (

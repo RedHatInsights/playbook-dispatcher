@@ -37,6 +37,12 @@ type RbacClientConfig struct {
 	// TokenMaxRetriesSet indicates if TokenMaxRetries was explicitly set
 	// This allows distinguishing between "not set" and "explicitly set to 0"
 	TokenMaxRetriesSet bool
+
+	// RequireServiceAuth refuses the workspace call when no bearer is available.
+	RequireServiceAuth bool
+
+	// CACertPath replaces the system trust store for the workspace client.
+	CACertPath string
 }
 
 // Token configuration constants for RBAC client
@@ -72,17 +78,18 @@ type TokenClient interface {
 
 // rbacClientImpl implements RbacClient using the RBAC HTTP API
 type rbacClientImpl struct {
-	client          *http.Client
-	rbacURL         string
-	tokenClient     TokenClient
-	maxRetries      int
-	initialBackoff  time.Duration
-	maxBackoff      time.Duration
-	requestTimeout  time.Duration
-	tokenTimeout    time.Duration // Timeout for individual token requests
-	tokenMaxRetries int           // Max retry attempts for token acquisition
-	workspaceCache  *cache.Cache
-	workspaceFlight singleflight.Group
+	client             *http.Client
+	rbacURL            string
+	tokenClient        TokenClient
+	maxRetries         int
+	initialBackoff     time.Duration
+	maxBackoff         time.Duration
+	requestTimeout     time.Duration
+	tokenTimeout       time.Duration // Timeout for individual token requests
+	tokenMaxRetries    int           // Max retry attempts for token acquisition
+	requireServiceAuth bool
+	workspaceCache     *cache.Cache
+	workspaceFlight    singleflight.Group
 }
 
 // rbacWorkspaceResponse represents the RBAC API response for workspace queries
@@ -126,19 +133,23 @@ func NewRbacClient(rbacURL string, tokenClient TokenClient, timeout time.Duratio
 		}
 	}
 
+	httpClient, err := utils.NewHTTPClient(timeout, cfg.CACertPath)
+	if err != nil {
+		panic(fmt.Sprintf("RBAC CA certificate %q could not be loaded: %v", cfg.CACertPath, err))
+	}
+
 	impl := &rbacClientImpl{
-		client: &http.Client{
-			Timeout: timeout,
-		},
-		rbacURL:         rbacURL,
-		tokenClient:     tokenClient,
-		maxRetries:      3,
-		initialBackoff:  100 * time.Millisecond,
-		maxBackoff:      2 * time.Second,
-		requestTimeout:  timeout,
-		tokenTimeout:    tokenTimeout,
-		tokenMaxRetries: tokenMaxRetries,
-		workspaceCache:  cache.New(5*time.Minute, 1*time.Minute),
+		client:             httpClient,
+		rbacURL:            rbacURL,
+		tokenClient:        tokenClient,
+		maxRetries:         3,
+		initialBackoff:     100 * time.Millisecond,
+		maxBackoff:         2 * time.Second,
+		requestTimeout:     timeout,
+		tokenTimeout:       tokenTimeout,
+		tokenMaxRetries:    tokenMaxRetries,
+		requireServiceAuth: cfg.RequireServiceAuth,
+		workspaceCache:     cache.New(5*time.Minute, 1*time.Minute),
 	}
 
 	// Log the clamped configuration values
@@ -186,6 +197,10 @@ func (r *rbacClientImpl) GetDefaultWorkspaceID(ctx context.Context, orgID string
 			}
 		}
 	}()
+
+	if r.requireServiceAuth && r.tokenClient == nil {
+		return "", fmt.Errorf("rbac service authentication requires a token")
+	}
 
 	requestURL := fmt.Sprintf("%s/api/rbac/v2/workspaces/?type=default&with_ancestry=true", r.rbacURL)
 
