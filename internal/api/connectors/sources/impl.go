@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/url"
 	"playbook-dispatcher/internal/common/constants"
+	"playbook-dispatcher/internal/common/kessel"
 	"playbook-dispatcher/internal/common/utils"
 	"strings"
 	"time"
 
+	"github.com/project-kessel/kessel-sdk-go/kessel/auth"
 	"github.com/redhatinsights/platform-go-middlewares/v2/request_id"
 	"github.com/spf13/viper"
 )
@@ -33,6 +35,18 @@ func NewSourcesClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer)
 
 				if identity, ok := ctx.Value(constants.HeaderIdentity).(string); ok {
 					req.Header.Set(constants.HeaderIdentity, identity)
+				}
+
+				if cfg.GetBool("sources.requires.service.auth") {
+					creds, err := kessel.SharedTokenCreds(ctx, cfg, utils.GetLogFromContextIfAvailable(ctx))
+					if err != nil {
+						return fmt.Errorf("sources: %w", err)
+					}
+					token, err := creds.GetToken(ctx, auth.GetTokenOptions{})
+					if err != nil {
+						return fmt.Errorf("sources: %w", err)
+					}
+					req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 				}
 
 				originalUrl := req.URL.String()
@@ -62,11 +76,12 @@ func NewSourcesClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer)
 }
 
 func NewSourcesClient(cfg *viper.Viper) SourcesConnector {
-	doer := http.Client{
-		Timeout: time.Duration(cfg.GetInt64("sources.timeout") * int64(time.Second)),
+	doer, err := utils.NewHTTPClient(time.Duration(cfg.GetInt64("sources.timeout")*int64(time.Second)), cfg.GetString("sources.ca"))
+	if err != nil {
+		panic(fmt.Sprintf("Sources CA certificate %q could not be loaded: %v", cfg.GetString("sources.ca"), err))
 	}
 
-	return NewSourcesClientWithHttpRequestDoer(cfg, &doer)
+	return NewSourcesClientWithHttpRequestDoer(cfg, doer)
 }
 
 func (this *sourcesClientImpl) getRHCConnectionStatus(ctx context.Context, sourceId string) (*string, *string, error) {

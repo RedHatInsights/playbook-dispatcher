@@ -294,6 +294,9 @@ func TestInitialize_RbacURLConstruction_HostWithPort(t *testing.T) {
 }
 
 func TestInitialize_ChannelModes(t *testing.T) {
+	ResetSharedTokenCredsForTesting()
+	t.Cleanup(ResetSharedTokenCredsForTesting)
+
 	// Token endpoint URL (not a bare issuer) so no OIDC discovery is attempted.
 	tokenEndpoint := "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/token"
 
@@ -342,6 +345,22 @@ func TestInitialize_ChannelModes(t *testing.T) {
 			assert.NoError(t, err)
 		})
 	}
+}
+
+func TestSharedTokenCredsIsReused(t *testing.T) {
+	ResetSharedTokenCredsForTesting()
+	t.Cleanup(ResetSharedTokenCredsForTesting)
+
+	cfg := viper.New()
+	cfg.Set("kessel.auth.client.id", "playbook-dispatcher")
+	cfg.Set("kessel.auth.client.secret", "secret")
+	cfg.Set("kessel.auth.oidc.issuer", "https://sso.example/protocol/openid-connect/token")
+
+	first, err := SharedTokenCreds(context.Background(), cfg, zap.NewNop().Sugar())
+	assert.NoError(t, err)
+	second, err := SharedTokenCreds(context.Background(), cfg, nil)
+	assert.NoError(t, err)
+	assert.Same(t, first, second)
 }
 
 func TestResolveTokenEndpoint_DirectTokenURL(t *testing.T) {
