@@ -2,14 +2,51 @@ package utils
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 type HttpRequestDoer interface {
 	Do(req *http.Request) (*http.Response, error)
+}
+
+// NewHTTPClient returns a client that trusts the system roots. When caPath is
+// set, that PEM replaces the system roots.
+func NewHTTPClient(timeout time.Duration, caPath string) (*http.Client, error) {
+	if caPath == "" {
+		return &http.Client{Timeout: timeout}, nil
+	}
+
+	pemBytes, err := os.ReadFile(caPath)
+	if err != nil {
+		return nil, fmt.Errorf("read CA certificate: %w", err)
+	}
+
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pemBytes) {
+		return nil, fmt.Errorf("parse CA certificate %s", caPath)
+	}
+
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("unexpected default HTTP transport")
+	}
+
+	transport := base.Clone()
+	transport.TLSClientConfig = &tls.Config{
+		RootCAs:    pool,
+		MinVersion: tls.VersionTLS12,
+	}
+
+	return &http.Client{Timeout: timeout, Transport: transport}, nil
 }
 
 type httpCallback func(req *http.Request) (status int, body string, err error)

@@ -27,6 +27,13 @@ func TestNewRbacClient(t *testing.T) {
 	assert.Equal(t, DefaultTokenMaxRetries, impl.tokenMaxRetries)
 }
 
+func TestGetDefaultWorkspaceID_ServiceAuthWithoutToken(t *testing.T) {
+	client := NewRbacClient("http://localhost:8080", nil, time.Second, RbacClientConfig{RequireServiceAuth: true}, nil)
+
+	_, err := client.GetDefaultWorkspaceID(context.Background(), "test-org")
+	assert.EqualError(t, err, "rbac service authentication requires a token")
+}
+
 func TestGetDefaultWorkspaceID_Success(t *testing.T) {
 	// Create test server
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

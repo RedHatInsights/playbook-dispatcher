@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"playbook-dispatcher/internal/common/constants"
+	"playbook-dispatcher/internal/common/kessel"
 	"playbook-dispatcher/internal/common/utils"
 	"regexp"
 	"time"
 
+	"github.com/project-kessel/kessel-sdk-go/kessel/auth"
 	"github.com/spf13/viper"
 )
 
@@ -33,6 +35,18 @@ func NewRbacClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer) Rb
 					req.Header.Set(constants.HeaderIdentity, identity)
 				}
 
+				if cfg.GetBool("rbac.requires.service.auth") {
+					creds, err := kessel.SharedTokenCreds(ctx, cfg, utils.GetLogFromContextIfAvailable(ctx))
+					if err != nil {
+						return fmt.Errorf("rbac: %w", err)
+					}
+					token, err := creds.GetToken(ctx, auth.GetTokenOptions{})
+					if err != nil {
+						return fmt.Errorf("rbac: %w", err)
+					}
+					req.Header.Set("Authorization", "Bearer "+token.AccessToken)
+				}
+
 				return nil
 			}},
 		},
@@ -44,11 +58,12 @@ func NewRbacClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer) Rb
 }
 
 func NewRbacClient(cfg *viper.Viper) RbacClient {
-	doer := http.Client{
-		Timeout: time.Duration(cfg.GetInt64("rbac.timeout") * int64(time.Second)),
+	doer, err := utils.NewHTTPClient(time.Duration(cfg.GetInt64("rbac.timeout")*int64(time.Second)), cfg.GetString("rbac.ca"))
+	if err != nil {
+		panic(fmt.Sprintf("RBAC CA certificate %q could not be loaded: %v", cfg.GetString("rbac.ca"), err))
 	}
 
-	return NewRbacClientWithHttpRequestDoer(cfg, &doer)
+	return NewRbacClientWithHttpRequestDoer(cfg, doer)
 }
 
 type clientImpl struct {
