@@ -24,6 +24,9 @@ const (
 var permissionRegex = regexp.MustCompile(`^([[:ascii:]]+?):([[:ascii:]]+?):([[:ascii:]]+?)$`)
 
 func NewRbacClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer) RbacClient {
+	// The token POST uses the RBAC timeout. The SDK otherwise uses http.DefaultClient.
+	tokenClient := &http.Client{Timeout: time.Duration(cfg.GetInt64("rbac.timeout")) * time.Second}
+
 	client := &ClientWithResponses{
 		ClientInterface: &Client{
 			Server: fmt.Sprintf("%s://%s:%d%s", cfg.GetString("rbac.scheme"), cfg.GetString("rbac.host"), cfg.GetInt("rbac.port"), basePath),
@@ -40,11 +43,9 @@ func NewRbacClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer) Rb
 					if err != nil {
 						return fmt.Errorf("rbac: %w", err)
 					}
-					token, err := creds.GetToken(ctx, auth.GetTokenOptions{})
-					if err != nil {
+					if err := auth.OAuth2AuthRequest(creds, auth.OAuth2AuthRequestOptions{HttpClient: tokenClient}).ConfigureRequest(ctx, req); err != nil {
 						return fmt.Errorf("rbac: %w", err)
 					}
-					req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 				}
 
 				return nil

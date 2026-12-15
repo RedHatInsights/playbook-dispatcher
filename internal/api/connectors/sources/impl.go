@@ -26,6 +26,9 @@ type sourcesClientImpl struct {
 }
 
 func NewSourcesClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer) SourcesConnector {
+	// The token POST uses the Sources timeout. The SDK otherwise uses http.DefaultClient.
+	tokenClient := &http.Client{Timeout: time.Duration(cfg.GetInt64("sources.timeout")) * time.Second}
+
 	client := &ClientWithResponses{
 		ClientInterface: &Client{
 			Server: fmt.Sprintf("%s://%s:%d%s", cfg.GetString("sources.scheme"), cfg.GetString("sources.host"), cfg.GetInt("sources.port"), basePath),
@@ -42,11 +45,9 @@ func NewSourcesClientWithHttpRequestDoer(cfg *viper.Viper, doer HttpRequestDoer)
 					if err != nil {
 						return fmt.Errorf("sources: %w", err)
 					}
-					token, err := creds.GetToken(ctx, auth.GetTokenOptions{})
-					if err != nil {
+					if err := auth.OAuth2AuthRequest(creds, auth.OAuth2AuthRequestOptions{HttpClient: tokenClient}).ConfigureRequest(ctx, req); err != nil {
 						return fmt.Errorf("sources: %w", err)
 					}
-					req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 				}
 
 				originalUrl := req.URL.String()

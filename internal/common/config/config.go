@@ -219,147 +219,155 @@ func Get() *viper.Viper {
 		// v2 is the cross-cluster signal.
 
 		// RBAC. The v2 URI supplies scheme, host, and port. The client appends /api/rbac/v1/.
-		rbacURL := fmt.Sprintf("%s://%s:%s", options.GetString("rbac.scheme"), options.GetString("rbac.host"), options.GetString("rbac.port"))
-		if endpoint, found := clowder.GetV2DependencyEndpoint("rbac", "service"); found && endpoint.Uri != "" {
-			parsed, err := url.Parse(endpoint.Uri)
-			if err != nil {
-				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q could not be parsed: %v", endpoint.Uri, err))
-			}
-			host := parsed.Hostname()
-			sanitizedEndpoint := endpoint.Uri
-			if host != "" {
-				sanitizedEndpoint = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
-			}
-			if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
-				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q is not an absolute http(s) URL", sanitizedEndpoint))
-			}
-			portText := parsed.Port()
-			if portText == "" {
-				if parsed.Scheme == "https" {
-					portText = "443"
-				} else {
-					portText = "80"
-				}
-			}
-			portNumber, err := strconv.Atoi(portText)
-			if err != nil || portNumber < 1 || portNumber > 65535 {
+		// A mock RBAC impl keeps its configured URL.
+		if options.GetString("rbac.impl") == "impl" {
+			rbacURL := fmt.Sprintf("%s://%s:%s", options.GetString("rbac.scheme"), options.GetString("rbac.host"), options.GetString("rbac.port"))
+			if endpoint, found := clowder.GetV2DependencyEndpoint("rbac", "service"); found && endpoint.Uri != "" {
+				parsed, err := url.Parse(endpoint.Uri)
 				if err != nil {
-					panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q has port %q: %v", sanitizedEndpoint, portText, err))
+					panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q could not be parsed: %v", endpoint.Uri, err))
 				}
-				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q has port %q", sanitizedEndpoint, portText))
+				host := parsed.Hostname()
+				sanitizedEndpoint := endpoint.Uri
+				if host != "" {
+					sanitizedEndpoint = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
+				}
+				if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
+					panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q is not an absolute http(s) URL", sanitizedEndpoint))
+				}
+				portText := parsed.Port()
+				if portText == "" {
+					if parsed.Scheme == "https" {
+						portText = "443"
+					} else {
+						portText = "80"
+					}
+				}
+				portNumber, err := strconv.Atoi(portText)
+				if err != nil || portNumber < 1 || portNumber > 65535 {
+					if err != nil {
+						panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q has port %q: %v", sanitizedEndpoint, portText, err))
+					}
+					panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q has port %q", sanitizedEndpoint, portText))
+				}
+				inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
+				requiresServiceAuth := endpoint.Authenticated && !inCluster
+				if requiresServiceAuth && parsed.Scheme != "https" {
+					panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q requires service auth but is not https", sanitizedEndpoint))
+				}
+				options.Set("rbac.scheme", parsed.Scheme)
+				options.Set("rbac.host", host)
+				options.Set("rbac.port", portNumber)
+				options.Set("rbac.requires.service.auth", requiresServiceAuth)
+				if endpoint.CaCertificate != nil {
+					options.Set("rbac.ca", *endpoint.CaCertificate)
+				}
+				fmt.Printf("Using Clowder v2 rbac/service endpoint %s (requiresServiceAuth=%t)\n", sanitizedEndpoint, requiresServiceAuth)
+			} else {
+				fmt.Printf("WARNING: Clowder did not provide a v2 rbac/service endpoint; RBAC calls stay on the in-cluster URL %s\n", rbacURL)
 			}
-			inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
-			requiresServiceAuth := endpoint.Authenticated && !inCluster
-			if requiresServiceAuth && parsed.Scheme != "https" {
-				panic(fmt.Sprintf("Clowder v2 rbac/service endpoint %q requires service auth but is not https", sanitizedEndpoint))
-			}
-			options.Set("rbac.scheme", parsed.Scheme)
-			options.Set("rbac.host", host)
-			options.Set("rbac.port", portNumber)
-			options.Set("rbac.requires.service.auth", requiresServiceAuth)
-			if endpoint.CaCertificate != nil {
-				options.Set("rbac.ca", *endpoint.CaCertificate)
-			}
-			fmt.Printf("Using Clowder v2 rbac/service endpoint %s (requiresServiceAuth=%t)\n", sanitizedEndpoint, requiresServiceAuth)
-		} else {
-			fmt.Printf("WARNING: Clowder did not provide a v2 rbac/service endpoint; RBAC calls stay on the in-cluster URL %s\n", rbacURL)
 		}
 
 		// Sources. The v2 URI supplies scheme, host, and port. The client appends /api/sources/v3.1/.
-		sourcesURL := fmt.Sprintf("%s://%s:%s", options.GetString("sources.scheme"), options.GetString("sources.host"), options.GetString("sources.port"))
-		if endpoint, found := clowder.GetV2DependencyEndpoint("sources-api", "svc"); found && endpoint.Uri != "" {
-			parsed, err := url.Parse(endpoint.Uri)
-			if err != nil {
-				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q could not be parsed: %v", endpoint.Uri, err))
-			}
-			host := parsed.Hostname()
-			sanitizedEndpoint := endpoint.Uri
-			if host != "" {
-				sanitizedEndpoint = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
-			}
-			if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
-				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q is not an absolute http(s) URL", sanitizedEndpoint))
-			}
-			portText := parsed.Port()
-			if portText == "" {
-				if parsed.Scheme == "https" {
-					portText = "443"
-				} else {
-					portText = "80"
-				}
-			}
-			portNumber, err := strconv.Atoi(portText)
-			if err != nil || portNumber < 1 || portNumber > 65535 {
+		// A mock Sources impl keeps its configured URL.
+		if options.GetString("sources.impl") == "impl" {
+			sourcesURL := fmt.Sprintf("%s://%s:%s", options.GetString("sources.scheme"), options.GetString("sources.host"), options.GetString("sources.port"))
+			if endpoint, found := clowder.GetV2DependencyEndpoint("sources-api", "svc"); found && endpoint.Uri != "" {
+				parsed, err := url.Parse(endpoint.Uri)
 				if err != nil {
-					panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q has port %q: %v", sanitizedEndpoint, portText, err))
+					panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q could not be parsed: %v", endpoint.Uri, err))
 				}
-				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q has port %q", sanitizedEndpoint, portText))
+				host := parsed.Hostname()
+				sanitizedEndpoint := endpoint.Uri
+				if host != "" {
+					sanitizedEndpoint = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
+				}
+				if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
+					panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q is not an absolute http(s) URL", sanitizedEndpoint))
+				}
+				portText := parsed.Port()
+				if portText == "" {
+					if parsed.Scheme == "https" {
+						portText = "443"
+					} else {
+						portText = "80"
+					}
+				}
+				portNumber, err := strconv.Atoi(portText)
+				if err != nil || portNumber < 1 || portNumber > 65535 {
+					if err != nil {
+						panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q has port %q: %v", sanitizedEndpoint, portText, err))
+					}
+					panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q has port %q", sanitizedEndpoint, portText))
+				}
+				inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
+				requiresServiceAuth := endpoint.Authenticated && !inCluster
+				if requiresServiceAuth && parsed.Scheme != "https" {
+					panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q requires service auth but is not https", sanitizedEndpoint))
+				}
+				options.Set("sources.scheme", parsed.Scheme)
+				options.Set("sources.host", host)
+				options.Set("sources.port", portNumber)
+				options.Set("sources.requires.service.auth", requiresServiceAuth)
+				if endpoint.CaCertificate != nil {
+					options.Set("sources.ca", *endpoint.CaCertificate)
+				}
+				fmt.Printf("Using Clowder v2 sources-api/svc endpoint %s (requiresServiceAuth=%t)\n", sanitizedEndpoint, requiresServiceAuth)
+			} else {
+				fmt.Printf("WARNING: Clowder did not provide a v2 sources-api/svc endpoint; Sources calls stay on the in-cluster URL %s\n", sourcesURL)
 			}
-			inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
-			requiresServiceAuth := endpoint.Authenticated && !inCluster
-			if requiresServiceAuth && parsed.Scheme != "https" {
-				panic(fmt.Sprintf("Clowder v2 sources-api/svc endpoint %q requires service auth but is not https", sanitizedEndpoint))
-			}
-			options.Set("sources.scheme", parsed.Scheme)
-			options.Set("sources.host", host)
-			options.Set("sources.port", portNumber)
-			options.Set("sources.requires.service.auth", requiresServiceAuth)
-			if endpoint.CaCertificate != nil {
-				options.Set("sources.ca", *endpoint.CaCertificate)
-			}
-			fmt.Printf("Using Clowder v2 sources-api/svc endpoint %s (requiresServiceAuth=%t)\n", sanitizedEndpoint, requiresServiceAuth)
-		} else {
-			fmt.Printf("WARNING: Clowder did not provide a v2 sources-api/svc endpoint; Sources calls stay on the in-cluster URL %s\n", sourcesURL)
 		}
 
 		// Kessel. An in-cluster v2 URI is the HTTP port, so the gRPC target
 		// stays on kessel.url unless service auth is required.
-		kesselURL := options.GetString("kessel.url")
-		if endpoint, found := clowder.GetV2DependencyEndpoint("kessel-inventory", "api"); found && endpoint.Uri != "" {
-			parsed, err := url.Parse(endpoint.Uri)
-			if err != nil {
-				panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q could not be parsed: %v", endpoint.Uri, err))
-			}
-			host := parsed.Hostname()
-			sanitizedEndpoint := endpoint.Uri
-			if host != "" {
-				sanitizedEndpoint = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
-			}
-			if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
-				panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q is not an absolute http(s) URL", sanitizedEndpoint))
-			}
-			if portText := parsed.Port(); portText != "" {
-				portNumber, err := strconv.Atoi(portText)
-				if err != nil || portNumber < 1 || portNumber > 65535 {
-					if err != nil {
-						panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q has port %q: %v", sanitizedEndpoint, portText, err))
+		if options.GetBool("kessel.enabled") {
+			kesselURL := options.GetString("kessel.url")
+			if endpoint, found := clowder.GetV2DependencyEndpoint("kessel-inventory", "api"); found && endpoint.Uri != "" {
+				parsed, err := url.Parse(endpoint.Uri)
+				if err != nil {
+					panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q could not be parsed: %v", endpoint.Uri, err))
+				}
+				host := parsed.Hostname()
+				sanitizedEndpoint := endpoint.Uri
+				if host != "" {
+					sanitizedEndpoint = fmt.Sprintf("%s://%s", parsed.Scheme, parsed.Host)
+				}
+				if (parsed.Scheme != "http" && parsed.Scheme != "https") || host == "" {
+					panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q is not an absolute http(s) URL", sanitizedEndpoint))
+				}
+				if portText := parsed.Port(); portText != "" {
+					portNumber, err := strconv.Atoi(portText)
+					if err != nil || portNumber < 1 || portNumber > 65535 {
+						if err != nil {
+							panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q has port %q: %v", sanitizedEndpoint, portText, err))
+						}
+						panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q has port %q", sanitizedEndpoint, portText))
 					}
-					panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q has port %q", sanitizedEndpoint, portText))
 				}
-			}
-			inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
-			requiresServiceAuth := endpoint.Authenticated && !inCluster
-			if requiresServiceAuth && parsed.Scheme != "https" {
-				panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q requires service auth but is not https", sanitizedEndpoint))
-			}
-			if requiresServiceAuth {
-				target := parsed.Host
-				if parsed.Port() == "" {
-					target = host + ":443"
+				inCluster := strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
+				requiresServiceAuth := endpoint.Authenticated && !inCluster
+				if requiresServiceAuth && parsed.Scheme != "https" {
+					panic(fmt.Sprintf("Clowder v2 kessel-inventory/api endpoint %q requires service auth but is not https", sanitizedEndpoint))
 				}
-				options.Set("kessel.url", target)
-				options.Set("kessel.insecure", false)
-				options.Set("kessel.auth.enabled", true)
-				if endpoint.CaCertificate != nil {
-					options.Set("kessel.ca", *endpoint.CaCertificate)
+				if requiresServiceAuth {
+					target := parsed.Host
+					if parsed.Port() == "" {
+						target = host + ":443"
+					}
+					options.Set("kessel.url", target)
+					options.Set("kessel.insecure", false)
+					options.Set("kessel.auth.enabled", true)
+					if endpoint.CaCertificate != nil {
+						options.Set("kessel.ca", *endpoint.CaCertificate)
+					}
+					fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=true, grpcTarget=%s)\n", sanitizedEndpoint, target)
+				} else {
+					options.Set("kessel.insecure", true)
+					fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=false, grpcTarget=%s)\n", sanitizedEndpoint, kesselURL)
 				}
-				fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=true, grpcTarget=%s)\n", sanitizedEndpoint, target)
 			} else {
-				options.Set("kessel.insecure", true)
-				fmt.Printf("Using Clowder v2 kessel-inventory/api endpoint %s (requiresServiceAuth=false, grpcTarget=%s)\n", sanitizedEndpoint, kesselURL)
+				fmt.Printf("WARNING: Clowder did not provide a v2 kessel-inventory/api endpoint; Kessel gRPC stays on %s\n", kesselURL)
 			}
-		} else {
-			fmt.Printf("WARNING: Clowder did not provide a v2 kessel-inventory/api endpoint; Kessel gRPC stays on %s\n", kesselURL)
 		}
 	} else {
 		options.SetDefault("web.port", 8000)
