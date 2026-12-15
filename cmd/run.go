@@ -85,6 +85,12 @@ func run(cmd *cobra.Command, args []string) error {
 		log.Warnw("Failed to initialize Kessel client, will use RBAC-only authorization mode",
 			"error", err)
 	}
+	// an authenticated RBAC endpoint must never be called without a token, so this is fatal
+	if cfg.GetBool("rbac.authenticated") && kessel.Credentials() == nil {
+		if err := kessel.InitCredentials(context.Background(), cfg, log); err != nil {
+			return fmt.Errorf("rbac endpoint is authenticated: %w", err)
+		}
+	}
 	defer func() {
 		if err := kessel.Close(); err != nil {
 			log.Warnw("Failed to close Kessel client", "error", err)

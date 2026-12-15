@@ -37,6 +37,9 @@ type RbacClientConfig struct {
 	// TokenMaxRetriesSet indicates if TokenMaxRetries was explicitly set
 	// This allows distinguishing between "not set" and "explicitly set to 0"
 	TokenMaxRetriesSet bool
+
+	// HTTPClient overrides the default client, e.g. to trust a custom CA. Its Timeout should match the timeout argument.
+	HTTPClient *http.Client
 }
 
 // Token configuration constants for RBAC client
@@ -126,10 +129,13 @@ func NewRbacClient(rbacURL string, tokenClient TokenClient, timeout time.Duratio
 		}
 	}
 
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: timeout}
+	}
+
 	impl := &rbacClientImpl{
-		client: &http.Client{
-			Timeout: timeout,
-		},
+		client:          httpClient,
 		rbacURL:         rbacURL,
 		tokenClient:     tokenClient,
 		maxRetries:      3,

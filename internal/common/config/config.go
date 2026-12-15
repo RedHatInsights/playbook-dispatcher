@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -94,6 +96,8 @@ func Get() *viper.Viper {
 	options.SetDefault("rbac.port", "8080")
 	options.SetDefault("rbac.scheme", "http")
 	options.SetDefault("rbac.timeout", 10)
+	options.SetDefault("rbac.authenticated", false)
+	options.SetDefault("rbac.ca.certificate", "")
 
 	options.SetDefault("inventory.connector.impl", "mock")
 	options.SetDefault("inventory.connector.host", "localhost")
@@ -238,5 +242,47 @@ func Get() *viper.Viper {
 	options.AutomaticEnv()
 	options.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 
+	// with Clowder enabled the v2 endpoint wins over the RBAC_* env vars
+	if clowder.IsClowderEnabled() && options.GetString("rbac.impl") == "impl" {
+		resolveRbacEndpoint(options)
+	}
+
 	return options
+}
+
+func resolveRbacEndpoint(options *viper.Viper) {
+	endpoint, ok := clowder.GetV2DependencyEndpoint("rbac", "service")
+	if !ok || endpoint.Uri == "" {
+		panic("rbac v2 dependency endpoint missing from Clowder config")
+	}
+
+	u, err := url.Parse(endpoint.Uri)
+	if err != nil {
+		panic(fmt.Sprintf("invalid rbac v2 endpoint uri %q: %v", endpoint.Uri, err))
+	}
+
+	if endpoint.Authenticated && u.Scheme != "https" {
+		panic(fmt.Sprintf("authenticated rbac endpoint must use https, got %q", endpoint.Uri))
+	}
+
+	port := 80
+	if u.Scheme == "https" {
+		port = 443
+	}
+	if p := u.Port(); p != "" {
+		if port, err = strconv.Atoi(p); err != nil {
+			panic(fmt.Sprintf("invalid rbac v2 endpoint port in %q: %v", endpoint.Uri, err))
+		}
+	}
+
+	options.Set("rbac.scheme", u.Scheme)
+	options.Set("rbac.host", u.Hostname())
+	options.Set("rbac.port", port)
+	options.Set("rbac.authenticated", endpoint.Authenticated)
+
+	caCertificate := ""
+	if endpoint.CaCertificate != nil {
+		caCertificate = *endpoint.CaCertificate
+	}
+	options.Set("rbac.ca.certificate", caCertificate)
 }

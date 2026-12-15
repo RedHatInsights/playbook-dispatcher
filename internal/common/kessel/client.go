@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"playbook-dispatcher/internal/common/config"
+	"playbook-dispatcher/internal/common/utils"
 	"strings"
 	"time"
 
@@ -58,25 +59,10 @@ func Initialize(ctx context.Context, cfg *viper.Viper, log *zap.SugaredLogger) e
 
 	// Configure authentication
 	if cfg.GetBool("kessel.auth.enabled") {
-		clientID := cfg.GetString("kessel.auth.client.id")
-		clientSecret := cfg.GetString("kessel.auth.client.secret")
-		oidcIssuer := cfg.GetString("kessel.auth.oidc.issuer")
-
-		if clientID == "" || clientSecret == "" || oidcIssuer == "" {
-			return fmt.Errorf("kessel authentication requires client.id, client.secret, and oidc.issuer")
+		if err := InitCredentials(ctx, cfg, log); err != nil {
+			return err
 		}
-
-		// Resolve the OIDC token endpoint.
-		// The config value (kessel.auth.oidc.issuer) may be either an issuer URL
-		// or a direct token endpoint URL (legacy Keycloak default). Handle both.
-		tokenEndpoint, err := resolveTokenEndpoint(ctx, oidcIssuer, log)
-		if err != nil {
-			return fmt.Errorf("failed to resolve OIDC token endpoint: %w", err)
-		}
-
-		creds := auth.NewOAuth2ClientCredentials(clientID, clientSecret, tokenEndpoint)
-		tokenCreds = &creds
-		log.Info("Kessel OAuth2 credentials initialized")
+		tokenCreds = Credentials()
 	}
 
 	// an insecure channel runs unauthenticated, because kessel-sdk-go cannot
@@ -120,21 +106,30 @@ func Initialize(ctx context.Context, cfg *viper.Viper, log *zap.SugaredLogger) e
 
 	rbacTimeout := time.Duration(cfg.GetInt64("rbac.timeout")) * time.Second
 
+	rbacHttpClient, err := utils.NewHttpClient(rbacTimeout, cfg.GetString("rbac.ca.certificate"))
+	if err != nil {
+		return fmt.Errorf("failed to create RBAC HTTP client: %w", err)
+	}
+
 	// Build RBAC client configuration
 	rbacClientConfig := RbacClientConfig{
 		TokenTimeout:       time.Duration(cfg.GetInt64("kessel.token.timeout")) * time.Second,
 		TokenMaxRetries:    cfg.GetInt("kessel.token.max_retries"),
 		TokenMaxRetriesSet: cfg.IsSet("kessel.token.max_retries"),
+		HTTPClient:         rbacHttpClient,
 	}
 
-	// Avoid nil pointer wrapped in interface gotcha:
-	// When kessel.auth.enabled=false, tokenCreds is nil.
-	// Passing it directly to NewRbacClient creates a non-nil TokenClient interface
-	// (type descriptor exists but value is nil), which passes != nil checks but panics
-	// when methods are called. Instead, pass an explicit nil interface.
+	// Only the authenticated (gateway) RBAC endpoint gets a bearer; never send it to an in-cluster RBAC.
+	// Pass an explicit nil interface when there is no token: a nil *OAuth2ClientCredentials
+	// wrapped in TokenClient is non-nil and would panic on use.
 	var tokenClientInterface TokenClient
-	if tokenCreds != nil {
-		tokenClientInterface = tokenCreds
+	if cfg.GetBool("rbac.authenticated") {
+		if Credentials() == nil {
+			if err := InitCredentials(ctx, cfg, log); err != nil {
+				return fmt.Errorf("rbac endpoint is authenticated: %w", err)
+			}
+		}
+		tokenClientInterface = Credentials()
 	}
 	rbacClient := NewRbacClient(rbacURL, tokenClientInterface, rbacTimeout, rbacClientConfig, log)
 
