@@ -34,6 +34,8 @@ objects:
       - host-inventory
     optionalDependencies:
       - ingress
+      - sources-api
+      - kessel-inventory
 
     envName: ${ENV_NAME}
 
