@@ -9,9 +9,9 @@ RUN /tmp/disable-compromised-ca-certs.sh
 ENV EXTRA_PLUGINS=/deps/plugins \
   EXTRA_LIBS=/deps/libs \
   DEBEZIUM_VERSION=3.4.0.Final \
-  DEBEZIUM_CHECKSUM=54679da8eb301f2fb33925b6efdfbdb0 \
+  DEBEZIUM_CHECKSUM=e1c358fa209b5d779e4f6b866265bf43a4f9a8da678b747ed68a28df0d0d9d90d8c0daf4b893d13f850c075c3543fd45a211767f2d43b3f974058936eae6b097 \
   CONFIG_PROVIDERS_VERSION=0.1.0 \
-  CONFIG_PROVIDERS_CHECKSUM=108e0bf4148a37676bed866ff45e1199
+  CONFIG_PROVIDERS_CHECKSUM=3eb1a5e8cca640c33176d2d7c2fca6e8d103095a6d13eaa608608df00e65c1faaef8f6abd35205e6463bf1a4ac93ea5c9f2e16eab079fdd4eccf14975b359687
 
 WORKDIR /src
 ADD event-streams /src
@@ -20,8 +20,9 @@ ADD schema/run.host.event.yaml /src
 
 RUN microdnf update -y && microdnf install -y jq && microdnf install -y gzip
 
-# Taken from https://github.com/debezium/docker-images/blob/master/connect-base/1.9/docker-maven-download.sh
-# Debezium PostgreSQL checksum from https://github.com/debezium/container-images/blob/main/connect/2.7/Dockerfile
+# SHA-512 integrity checks for the Maven Central artifacts downloaded below.
+# Debezium: io/debezium/debezium-connector-postgres/${DEBEZIUM_VERSION}-plugin.tar.gz
+# config-providers: com/redhat/insights/kafka/config-providers/${CONFIG_PROVIDERS_VERSION}.jar
 RUN mkdir -p $EXTRA_PLUGINS $EXTRA_LIBS && \
   MAVEN_DEP_DESTINATION=$EXTRA_PLUGINS /src/docker-maven-download.sh debezium postgres ${DEBEZIUM_VERSION} ${DEBEZIUM_CHECKSUM} && \
   MAVEN_DEP_DESTINATION=$EXTRA_LIBS /src/docker-maven-download.sh central com/redhat/insights/kafka config-providers ${CONFIG_PROVIDERS_VERSION} ${CONFIG_PROVIDERS_CHECKSUM}
