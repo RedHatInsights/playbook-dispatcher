@@ -113,35 +113,46 @@
         "* * 1 * *"
       ]
     },
-    // kafka-39-rhel9 is the Streams 2.9 line and that line is EOL. The next tag
-    // is the Streams 3.0 upgrade bridge, not a drop-in replacement. Uncomment
-    // this rule when that migration is ready, and delete the hold rule under it.
-    // version.kafka (the Connect client) stays live in the rule after the hold.
-    // {
-    //   "description": "AMQ Streams image tags and the Kafka property they track. They publish on their own calendar and have been about one pull request a month.",
-    //   "matchBaseBranches": [
-    //     "master",
-    //     "main"
-    //   ],
-    //   "matchPackageNames": [
-    //     "registry.redhat.io/amq-streams/**",
-    //     "version.kafka"
-    //   ],
-    //   "matchJsonata": [
-    //     "$not($exists(isVulnerabilityAlert)) or isVulnerabilityAlert = false"
-    //   ],
-    //   "schedule": [
-    //     "at any time"
-    //   ],
-    //   "prPriority": 5
-    // },
+    // kafka-41-rhel9 is the current image, tag 3.2.2. Publish later tags on
+    // that major immediately. A major tag on this same image is an upgrade
+    // bridge (the 2.9 -> 3.0 jump on kafka-39-rhel9), so it stays disabled.
+    // version.kafka (the Connect client) stays in its own rule below.
+    // Dropping the major block is not enough on its own: this image is
+    // excluded from the monthly rollup, so a major would still open on the
+    // default schedule.
     {
-      "description": "Hold kafka-39-rhel9 until the Streams migration. Commenting out the rule above is not enough: this image is excluded from the monthly rollup, so Renovate would still bump it on the default schedule.",
-      "matchDatasources": [
-        "docker"
+      "description": "AMQ Streams image tags. Publish when they land, and stay on the current major tag.",
+      "matchBaseBranches": [
+        "master",
+        "main"
       ],
       "matchPackageNames": [
         "registry.redhat.io/amq-streams/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "matchJsonata": [
+        "$not($exists(isVulnerabilityAlert)) or isVulnerabilityAlert = false"
+      ],
+      "schedule": [
+        "at any time"
+      ],
+      "prPriority": 5
+    },
+    {
+      "description": "Block a major AMQ Streams tag bump. Minor and patch tags on the current image still open immediately in the rule above.",
+      "matchPackageNames": [
+        "registry.redhat.io/amq-streams/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "matchJsonata": [
+        "$not($exists(isVulnerabilityAlert)) or isVulnerabilityAlert = false"
       ],
       "enabled": false
     },
