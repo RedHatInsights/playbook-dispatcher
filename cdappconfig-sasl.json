@@ -21,7 +21,7 @@
                 "sasl":{
                   "username": "kafkausername",
                   "password": "kafkapassword",
-                  "saslMechanism": "SCRAM-SHA-256",
+                  "saslMechanism": "SCRAM-SHA-512",
                   "securityProtocol": "sasl_ssl"
               }
             }

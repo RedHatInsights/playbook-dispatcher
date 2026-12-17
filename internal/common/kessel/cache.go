@@ -65,7 +65,9 @@ func getUserIDFromContext(ctx context.Context) string {
 	return ""
 }
 
-// hashCacheKey creates a SHA256 hash of the combined cache key components
+// hashCacheKey creates a SHA-256 digest of the combined cache key components.
+// Non-security use: this digest is only an in-process cache key, not a
+// signature, integrity check, or credential. SHA-256 is intentional.
 // Uses colon as delimiter to prevent ambiguity (e.g., "a"+"bc" vs "ab"+"c")
 func hashCacheKey(parts ...string) string {
 	combined := strings.Join(parts, ":")

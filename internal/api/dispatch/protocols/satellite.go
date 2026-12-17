@@ -1,7 +1,7 @@
 package protocols
 
 import (
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"playbook-dispatcher/internal/common/model/generic"
 	"strconv"
@@ -25,8 +25,10 @@ func (sp *satelliteProtocol) GetResponseFull(cfg *viper.Viper) bool {
 	return cfg.GetBool("satellite.response.full")
 }
 
+// GetPrincipalHash returns the SHA-384 digest of the initiating principal.
+// The digest is sent as initiator_user_id so the username itself is not exposed.
 func (sp *satelliteProtocol) GetPrincipalHash(principal string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(principal)))
+	return fmt.Sprintf("%x", sha512.Sum384([]byte(principal)))
 }
 
 func getHostsLine(runInput generic.RunInput) string {
