@@ -467,8 +467,8 @@ For each Playbook run request a message with the following format is sent to Clo
         "sat_id": "aa3b1faa-56f3-4d14-8258-615d11e20060",
         // identifier of the organization within Satellite
         "sat_org_id": "12345",
-        // the SHA-256 hash of the username of the user that initiated the playbook run. May be empty string if the playbook is not initiated by a user
-        "initiator_user_id": "4efca34c6d9ae05ef7c3d7a7424e6370d198159a841ae005084888a9a4529e27",
+        // the SHA-384 hash of the username of the user that initiated the playbook run. May be empty string if the playbook is not initiated by a user
+        "initiator_user_id": "6b8f2f46e173b9c917119c3d6c46822a728e5d8982fed9ba7a3764f42b6c84bf9ddba38c4bd0541136371fda7650fbb7",
         // the list of hosts (their host inventory identifiers as defined by host-inventory service) involved in the playbook run
         "hosts": "4df562cb-596c-4f2b-9ed1-ff2e920706c5,b562a345-dba5-4f77-a7c9-a4e5ddb4a61a",
         // how often the recipient should send back responses

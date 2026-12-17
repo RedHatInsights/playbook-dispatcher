@@ -3,10 +3,10 @@
 #
 # Download connector maven dependencies
 # 4 methods are available:
-# - maven_dep(REPO, GROUP, PACKAGE, VERSION, FILE, MD5_CHECKSUM) # Downloads anything from a maven repo
-# - maven_core_dep(GROUP, PACKAGE, VERSION, MD5_CHECKSUM) # Downloads jar files
-# - maven_confluent_dep(GROUP, PACKAGE, VERSION, MD5_CHECKSUM) # Downloads jar files for Confluent deps
-# - maven_debezium_plugin(CONNECTOR, VERSION, MD5_CHECKSUM) # Downloads debezium tar plugin
+# - maven_dep(REPO, GROUP, PACKAGE, VERSION, FILE, SHA512_CHECKSUM) # Downloads anything from a maven repo
+# - maven_core_dep(GROUP, PACKAGE, VERSION, SHA512_CHECKSUM) # Downloads jar files
+# - maven_confluent_dep(GROUP, PACKAGE, VERSION, SHA512_CHECKSUM) # Downloads jar files for Confluent deps
+# - maven_debezium_plugin(CONNECTOR, VERSION, SHA512_CHECKSUM) # Downloads debezium tar plugin
 #
 # Author: Renato Mefi <https://github.com/renatomefi>
 #
@@ -26,7 +26,7 @@ maven_dep() {
     local PACKAGE="$3"
     local VERSION="$4"
     local FILE="$5"
-    local MD5_CHECKSUM="$6"
+    local SHA512_CHECKSUM="$6"
 
     DOWNLOAD_FILE_TMP_PATH="/tmp/maven_dep/${PACKAGE}"
     DOWNLOAD_FILE="$DOWNLOAD_FILE_TMP_PATH/$FILE"
@@ -34,7 +34,7 @@ maven_dep() {
 
     curl -sfSL -o "$DOWNLOAD_FILE" "$REPO/$GROUP/$PACKAGE/$VERSION/$FILE"
 
-    echo "$MD5_CHECKSUM  $DOWNLOAD_FILE" | md5sum -c -
+    echo "$SHA512_CHECKSUM  $DOWNLOAD_FILE" | sha512sum -c -
 }
 
 maven_central_dep() {

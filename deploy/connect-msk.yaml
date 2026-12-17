@@ -16,7 +16,7 @@ parameters:
 - name: KAFKA_USERNAME
   value: kafkauser
 - name: KAFKA_SASL_MECHANISM
-  value: plain
+  value: scram-sha-512
 - name: KAFKA_TOPIC_PREFIX
   value: ""
 - name: DB_HOSTNAME
@@ -210,7 +210,6 @@ objects:
     tls:
       trustedCertificates: []
     authentication:
-      # this config is specific to PLAIN sasl mechanism
       type: ${KAFKA_SASL_MECHANISM}
       username: ${KAFKA_USERNAME}
       passwordSecret:
